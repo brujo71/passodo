@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=70.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "passodo"
+version = "0.1.0"
+description = "Local interactive CLI password manager with login search and an append-only secret ledger."
+requires-python = ">=3.14"
+dependencies = [
+    "cryptography>=43.0.0",
+    "prompt_toolkit>=3.0.47",
+    "pyperclip>=1.9.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "mypy>=1.14.0",
+    "pytest>=8.3.0",
+    "types-pyperclip>=1.9.0",
+]
+
+[project.scripts]
+passodo = "passodo.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["passodo*"]
+
+[tool.setuptools.package-data]
+passodo = ["py.typed"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+warn_unreachable = true
+pretty = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
