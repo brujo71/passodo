@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "passodo"
 version = "0.1.0"
 description = "Local interactive CLI password manager with login search and an append-only secret ledger."
+readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "cryptography>=43.0.0",
