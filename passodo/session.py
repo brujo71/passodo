@@ -333,6 +333,8 @@ class VaultSession:
                 return
             self._closed = True
             self.lock(clear_clipboard=True)
+            if self._conn.in_transaction:
+                self._conn.rollback()
             self._conn.close()
         atexit.unregister(self._atexit_callback)
 

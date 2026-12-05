@@ -296,7 +296,15 @@ def connect_db(db_path: Path | str) -> sqlite3.Connection:
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
-        conn.execute("PRAGMA journal_mode = WAL;")
+        journal_row = conn.execute("PRAGMA journal_mode = DELETE;").fetchone()
+        actual_mode = str(journal_row[0]).lower() if journal_row is not None else ""
+        if not is_memory and actual_mode != "delete":
+            raise DatabaseError(
+                f"Unable to enforce single-file DELETE journal mode on '{db_path}' "
+                f"(got {actual_mode!r})."
+            )
+        conn.execute("PRAGMA synchronous = FULL;")
+        conn.execute("PRAGMA temp_store = MEMORY;")
         _install_session_guardrails(conn)
     except Exception:
         conn.close()
@@ -695,6 +703,7 @@ def backup_vault_db(conn: sqlite3.Connection, dest_path: Path | str) -> Path:
     dest_conn = sqlite3.connect(resolved_dest)
     try:
         conn.backup(dest_conn)
+        dest_conn.execute("PRAGMA journal_mode = DELETE;").fetchone()
     finally:
         dest_conn.close()
     enforce_vault_file_permissions(resolved_dest, create_if_missing=False)

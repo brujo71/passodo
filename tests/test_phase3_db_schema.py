@@ -17,6 +17,8 @@ def test_file_connection_pragmas_and_permissions(tmp_path: Path) -> None:
     try:
         fk = conn.execute("PRAGMA foreign_keys;").fetchone()[0]
         journal = str(conn.execute("PRAGMA journal_mode;").fetchone()[0]).lower()
+        sync_mode = conn.execute("PRAGMA synchronous;").fetchone()[0]
+        temp_store = conn.execute("PRAGMA temp_store;").fetchone()[0]
         flag = conn.execute(
             "SELECT allow_secret_rotation FROM temp._session_flags WHERE id = 1;"
         ).fetchone()[0]
@@ -25,12 +27,24 @@ def test_file_connection_pragmas_and_permissions(tmp_path: Path) -> None:
         ).fetchone()
 
         assert fk == 1
-        assert journal == "wal"
+        assert journal == "delete"
+        assert sync_mode == 2  # FULL
+        assert temp_store == 2  # MEMORY
         assert flag == 0
         assert idx_row is not None
+
+        # Even while connection is open and after committed writes, only the single .db file exists
+        with conn:
+            conn.execute(
+                "INSERT INTO logins (name, description, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?);",
+                ("single-file-check", "", "2026-12-05T00:00:00+00:00", "2026-12-05T00:00:00+00:00"),
+            )
+        assert [p.name for p in db_file.parent.iterdir()] == ["vault.db"]
     finally:
         conn.close()
 
+    assert [p.name for p in db_file.parent.iterdir()] == ["vault.db"]
     assert stat.S_IMODE(db_file.parent.stat().st_mode) == 0o700
     assert stat.S_IMODE(db_file.stat().st_mode) == 0o600
 
@@ -41,8 +55,32 @@ def test_file_connection_pragmas_and_permissions(tmp_path: Path) -> None:
             "SELECT allow_secret_rotation FROM temp._session_flags WHERE id = 1;"
         ).fetchone()[0]
         assert flag2 == 0
+        assert [p.name for p in db_file.parent.iterdir()] == ["vault.db"]
     finally:
         conn2.close()
+
+
+def test_legacy_wal_vault_migrates_to_single_file_delete_mode(tmp_path: Path) -> None:
+    db_file = tmp_path / "legacy" / "vault.db"
+    db_file.parent.mkdir(parents=True)
+
+    # Create a legacy WAL-mode SQLite file first
+    raw_conn = sqlite3.connect(db_file)
+    raw_conn.execute("PRAGMA journal_mode = WAL;")
+    with raw_conn:
+        raw_conn.execute("CREATE TABLE sample (x INTEGER);")
+        raw_conn.execute("INSERT INTO sample VALUES (1);")
+    raw_conn.close()
+
+    # Opening via open_vault_db checkpoints WAL, deletes -wal/-shm, and resets header to DELETE mode
+    conn = open_vault_db(db_file)
+    try:
+        journal = str(conn.execute("PRAGMA journal_mode;").fetchone()[0]).lower()
+        assert journal == "delete"
+        assert [p.name for p in db_file.parent.iterdir()] == ["vault.db"]
+        assert db_file.read_bytes()[18:20] == b"\x01\x01"
+    finally:
+        conn.close()
 
 
 def test_vault_meta_singleton_and_logins_unique_constraints() -> None:

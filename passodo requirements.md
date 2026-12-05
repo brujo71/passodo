@@ -100,5 +100,5 @@ Data resides in a single local SQLite file (e.g., `~/.local/share/passodo/vault.
 
 * **NFR-01 (Python 3.14 Compatibility):** Strictly typed Python 3.14 codebase (`mypy --strict`).  
 * **NFR-02 (Query Accuracy for Latest State):** Normal-mode queries must use deterministic SQLite window functions (`ROW_NUMBER() OVER (PARTITION BY secret_key ORDER BY created_at DESC, id DESC) AS rn`) filtered by `rn = 1 AND length(ciphertext) > 0` to guarantee accurate state resolution regardless of insertion frequency.  
-* **NFR-03 (Transactional Integrity):** Enable `PRAGMA journal_mode = WAL;` and wrap login creation/updates/deletes in atomic context-managed transactions.  
+* **NFR-03 (Transactional & Single-File Integrity):** Enforce `PRAGMA journal_mode = DELETE;`, `PRAGMA synchronous = FULL;`, and `PRAGMA temp_store = MEMORY;` so the vault remains a single self-contained SQLite file on disk (avoiding persistent `-wal` and `-shm` sidecar files that can compromise file-level backups), and wrap all login/secret mutations in short-lived atomic transactions.  
 * **NFR-04 (Performance):** Wildcard `LIKE` search across hundreds of logins and latest-secret resolution across historical secret rows must execute in less than 10 ms on local SSD storage.

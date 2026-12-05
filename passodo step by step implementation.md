@@ -36,7 +36,7 @@ Implementing **passodo** requires a modular architecture that strictly separates
 ## **Phase 3: Database Schema & Immutability Guardrails (db.py)**
 
 > 1. **Connection Setup & Pragmas (NFR-03):**  
-   * Configure a connection factory that executes `PRAGMA foreign_keys = ON;` and `PRAGMA journal_mode = WAL;` on every connection.  
+   * Configure a connection factory that executes `PRAGMA foreign_keys = ON;`, `PRAGMA journal_mode = DELETE;` (verifying `"delete"` on file-backed vaults so `-wal` and `-shm` sidecar files are never created or retained), `PRAGMA synchronous = FULL;`, and `PRAGMA temp_store = MEMORY;` on every connection.  
    * Create a transient in-memory state table on connection open (`CREATE TEMP TABLE IF NOT EXISTS _session_flags (allow_secret_rotation INTEGER NOT NULL DEFAULT 0); INSERT OR IGNORE INTO _session_flags VALUES (0);`) to control the SR-04 trigger safely during key rotation.  
 > 2. **Core Tables & Index Creation:**  
    * Create `vault_meta` (`id`, `kdf_salt`, `kdf_params`, `verifier_ct`, with `CHECK (id = 1)`), `logins`, and `secrets` (`id INTEGER PRIMARY KEY AUTOINCREMENT`, `login_id`, `secret_key`, `created_at`, `ciphertext`, with `FOREIGN KEY (login_id) REFERENCES logins(id) ON DELETE CASCADE`).  
