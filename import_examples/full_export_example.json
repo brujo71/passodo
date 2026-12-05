@@ -1,0 +1,59 @@
+{
+  "exported_at": "2026-12-05T10:00:00.000000+00:00",
+  "logins": [
+    {
+      "id": 1,
+      "name": "work google email",
+      "description": "Corporate Google Workspace account (mail, calendar, SSO)",
+      "created_at": "2026-11-15T08:30:00.000000+00:00",
+      "updated_at": "2026-12-01T09:15:00.000000+00:00",
+      "secrets": [
+        {
+          "key": "username",
+          "value": "alice.example@corp.example.com",
+          "multiline": false,
+          "created_at": "2026-11-15T08:30:10.000000+00:00"
+        },
+        {
+          "key": "password",
+          "value": "Correct-Horse-Battery-2026!",
+          "multiline": false,
+          "created_at": "2026-12-01T09:15:00.000000+00:00"
+        },
+        {
+          "key": "backup_codes",
+          "value": "1111-2222\n3333-4444\n5555-6666",
+          "multiline": true,
+          "created_at": "2026-11-15T08:31:00.000000+00:00"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "prod bastion",
+      "description": "Jump host for production cluster",
+      "created_at": "2026-11-20T14:00:00.000000+00:00",
+      "updated_at": "2026-11-20T14:05:00.000000+00:00",
+      "secrets": [
+        {
+          "key": "host",
+          "value": "bastion.prod.example.internal:22",
+          "multiline": false,
+          "created_at": "2026-11-20T14:00:00.000000+00:00"
+        },
+        {
+          "key": "username",
+          "value": "deploy",
+          "multiline": false,
+          "created_at": "2026-11-20T14:00:05.000000+00:00"
+        },
+        {
+          "key": "ssh_key_note",
+          "value": "--- SAMPLE MULTILINE KEY NOTE (EXAMPLE ONLY) ---\nkey-id: deploy-ed25519-sample\nfingerprint: SHA256:exampleFingerprintPlaceholder\n--- END SAMPLE NOTE ---",
+          "multiline": true,
+          "created_at": "2026-11-20T14:05:00.000000+00:00"
+        }
+      ]
+    }
+  ]
+}

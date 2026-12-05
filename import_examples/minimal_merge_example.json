@@ -1,0 +1,25 @@
+[
+  {
+    "name": "github personal",
+    "description": "Personal GitHub account and CLI token",
+    "secrets": {
+      "username": "alice-dev",
+      "password": "Sample-GitHub-Password-99!",
+      "cli_token": "sample-pat-token-placeholder-0001"
+    }
+  },
+  {
+    "name": "home wifi",
+    "secrets": {
+      "ssid": "ExampleHomeNet-5G",
+      "password": "Sunny-River-Maple-42",
+      "router_notes": "Admin URL: http://192.168.1.1\nGuest VLAN enabled"
+    }
+  },
+  {
+    "name": "work google email",
+    "secrets": {
+      "password": "Rotated-Workspace-Password-2027!"
+    }
+  }
+]
