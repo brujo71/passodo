@@ -32,6 +32,8 @@ from passodo.db import (
     delete_login,
     export_vault_json,
     get_active_secrets,
+    get_login_by_id,
+    get_login_by_id_or_name,
     get_login_by_name,
     get_secret_history,
     get_single_active_secret,
@@ -40,6 +42,7 @@ from passodo.db import (
     init_vault_meta,
     list_logins,
     open_vault_db,
+    require_login_by_id_or_name,
     require_login_by_name,
     search_logins,
     update_login,
@@ -690,3 +693,36 @@ def test_import_vault_json_merge_lenient_defaults_and_history(tmp_path: Path) ->
     finally:
         src_conn.close()
         dst_conn.close()
+
+
+def test_login_resolution_by_id_or_name() -> None:
+    conn = open_vault_db(":memory:")
+    try:
+        l1 = create_login(conn, "work email", "Work")
+        l2 = create_login(conn, "99999", "Numeric account name")
+        l3 = create_login(conn, "007", "Leading zeros name")
+        huge_num = str((1 << 70) + 123)
+        l4 = create_login(conn, huge_num, "Exceeds SQLite int64")
+
+        # Direct ID lookups
+        assert get_login_by_id(conn, l1.id) == l1
+        assert get_login_by_id(conn, 0) is None
+        assert get_login_by_id(conn, -5) is None
+        assert get_login_by_id(conn, 1 << 70) is None
+        assert get_login_by_id(conn, 4242) is None
+
+        # Combined ID or name resolution
+        assert require_login_by_id_or_name(conn, str(l1.id)) == l1
+        assert require_login_by_id_or_name(conn, "work email") == l1
+        assert require_login_by_id_or_name(conn, str(l2.id)) == l2
+        assert require_login_by_id_or_name(conn, "99999") == l2
+        assert require_login_by_id_or_name(conn, "007") == l3
+        assert require_login_by_id_or_name(conn, huge_num) == l4
+        assert get_login_by_id_or_name(conn, "4242") is None
+
+        with pytest.raises(LoginNotFoundError, match="'4242'"):
+            require_login_by_id_or_name(conn, "4242")
+        with pytest.raises(LoginNotFoundError, match="'0'"):
+            require_login_by_id_or_name(conn, "0")
+    finally:
+        conn.close()

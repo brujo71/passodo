@@ -37,6 +37,7 @@ from passodo.db import (
     get_single_active_secret,
     import_vault_json,
     list_logins,
+    require_login_by_id_or_name,
     require_login_by_name,
     search_logins,
     update_login,
@@ -67,8 +68,8 @@ _SYMBOLS: str = "!@#$%^&*()-_=+[]{};:,.<>?/|"
 
 COMMANDS: tuple[str, ...] = (
     "list",
-    "add-login",
-    "edit-login",
+    "add",
+    "edit",
     "search",
     "del-login",
     "show",
@@ -91,19 +92,18 @@ COMMANDS: tuple[str, ...] = (
 _OVERVIEW_HELP: str = f"""Available commands:
   Metadata & Search (no unlock required):
     list                                         List all stored logins
-    add-login <name>                             Create a login container
-    edit-login <name> [--name <new>] [--desc <text>]
-                                                 Rename or update a login description
+    add <name>                                   Create a login container
+    edit <name> [--name <new>] [--desc <text>]   Rename or update a login description
     search <query>                               Search logins by name, description, or secret key
     del-login <name>                             Delete a login and all its history
 
   Secret Inspection, Retrieval & Audit (requires unlock):
-    show <login>                                 Inspect login and active secrets
-    get <login> <key> [--clip] [--history]       Retrieve active secret (or key history)
+    show <login|id>                              Inspect login and active secrets
+    get <login|id> <key> [--clip] [--history]    Retrieve active secret (or key history)
     history <login> [key]                        Display chronological secret audit trail
 
   Append-Only Secret Mutation (requires unlock):
-    set <login> <key> [-m|--multiline]           Interactively set a secret revision
+    set <login|id> <key> [-m|--multiline]        Interactively set a secret revision
     gen <login> <key> [--len 24] [--no-symbols] [--clip]
                                                  Generate and store a random password
     del-secret <login> <key>                     Append a [DELETED] tombstone revision
@@ -348,8 +348,8 @@ class PassodoRepl:
 
         dispatch: dict[str, Callable[[list[str]], None]] = {
             "list": self._cmd_list,
-            "add-login": self._cmd_add_login,
-            "edit-login": self._cmd_edit_login,
+            "add": self._cmd_add,
+            "edit": self._cmd_edit,
             "search": self._cmd_search,
             "del-login": self._cmd_del_login,
             "show": self._cmd_show,
@@ -498,9 +498,9 @@ class PassodoRepl:
                 f"[{login.id}] {login.name} ({active_count} active secret(s)){desc_suffix}"
             )
 
-    def _cmd_add_login(self, args: list[str]) -> None:
+    def _cmd_add(self, args: list[str]) -> None:
         parser = self._make_parser(
-            "add-login",
+            "add",
             "Create a named login container and prompt for an optional plaintext description.",
             include_plaintext_notice=True,
         )
@@ -526,9 +526,9 @@ class PassodoRepl:
         created = create_login(self._session.conn, login_name, raw_desc.strip())
         self._println(f"Created login [{created.id}] {created.name!r}.")
 
-    def _cmd_edit_login(self, args: list[str]) -> None:
+    def _cmd_edit(self, args: list[str]) -> None:
         parser = self._make_parser(
-            "edit-login",
+            "edit",
             "Rename a login and/or update its plaintext description.",
             include_plaintext_notice=True,
         )
@@ -539,7 +539,7 @@ class PassodoRepl:
 
         if ns.new_name is None and ns.new_desc is None:
             raise _ReplParseError(
-                "edit-login: provide at least one of --name <new> or --desc <text>."
+                "edit: provide at least one of --name <new> or --desc <text>."
             )
 
         new_name: str | None = str(ns.new_name) if ns.new_name is not None else None
@@ -607,10 +607,10 @@ class PassodoRepl:
             "show",
             "Unlock vault if needed and display login metadata and latest active secrets.",
         )
-        parser.add_argument("login", help="Login name to inspect.")
+        parser.add_argument("login", help="Login name or numeric ID to inspect.")
         ns = self._parse(parser, args)
 
-        login = require_login_by_name(self._session.conn, str(ns.login))
+        login = require_login_by_id_or_name(self._session.conn, str(ns.login))
         key_buf = self._session.require_unlocked()
 
         active = get_active_secrets(self._session.conn, login.id)
@@ -705,7 +705,7 @@ class PassodoRepl:
             "get",
             "Retrieve the latest active secret value (including multiline secrets) or its history.",
         )
-        parser.add_argument("login", help="Login name.")
+        parser.add_argument("login", help="Login name or numeric ID.")
         parser.add_argument("key", help="Secret key label.")
         parser.add_argument(
             "--clip",
@@ -722,7 +722,7 @@ class PassodoRepl:
         if bool(ns.clip) and bool(ns.history):
             raise _ReplParseError("get: --clip and --history cannot be used together.")
 
-        login = require_login_by_name(self._session.conn, str(ns.login))
+        login = require_login_by_id_or_name(self._session.conn, str(ns.login))
         secret_key = str(ns.key)
         key_buf = self._session.require_unlocked()
         now = self._now_fn()
@@ -770,7 +770,7 @@ class PassodoRepl:
             "set",
             "Prompt interactively for a secret value and append an encrypted revision.",
         )
-        parser.add_argument("login", help="Login name.")
+        parser.add_argument("login", help="Login name or numeric ID.")
         parser.add_argument("key", help="Secret key label (e.g., user, password).")
         parser.add_argument(
             "-m",
@@ -780,7 +780,7 @@ class PassodoRepl:
         )
         ns = self._parse(parser, args, forbid_extra_secret_hint=True)
 
-        login = require_login_by_name(self._session.conn, str(ns.login))
+        login = require_login_by_id_or_name(self._session.conn, str(ns.login))
         secret_key = str(ns.key)
         is_multiline = bool(ns.multiline)
         if not secret_key.strip():

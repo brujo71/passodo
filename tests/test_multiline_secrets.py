@@ -117,7 +117,7 @@ def test_default_multiline_prompter_reads_until_eof(
     ) as session:
         session.initialize_vault(cache_key=True)
         repl = PassodoRepl(session, stdout=out, stderr=err)
-        repl.execute_line('add-login "server"')
+        repl.execute_line('add "server"')
         repl.execute_line('set "server" ssh_key --multiline')
 
         out.truncate(0)
@@ -169,7 +169,7 @@ def test_multiline_show_get_history_clip_and_rotation() -> None:
             description_prompter=desc_prompt,
         )
 
-        repl.execute_line('add-login "prod bastion"')
+        repl.execute_line('add "prod bastion"')
 
         # Single-line secret alongside multiline secret
         single_prompt.push("ubuntu")

@@ -16,7 +16,7 @@ import pytest
 from passodo.cli import main
 from passodo.crypto import KEY_BYTES, KdfParams, encrypt_secret
 from passodo.db import append_secret_revision, append_tombstone
-from passodo.repl import PassodoRepl, format_human_datetime, generate_password
+from passodo.repl import COMMANDS, PassodoRepl, format_human_datetime, generate_password
 from passodo.session import ClipboardManager, VaultSession
 
 FAST_PARAMS = KdfParams(n=1024, r=8, p=1)
@@ -101,21 +101,35 @@ def test_repl_metadata_search_and_help_while_locked() -> None:
         assert "(no logins stored)" in out.getvalue()
 
         # Interactive description prompt: non-empty and empty descriptions
-        assert repl.execute_line('add-login "work google email"') is True
-        assert repl.execute_line('add-login "amazon access"') is True
-        assert repl.execute_line('add-login "minimal login"') is True
+        assert "add" in COMMANDS
+        assert "edit" in COMMANDS
+        assert "add-login" not in COMMANDS
+        assert "edit-login" not in COMMANDS
+        assert repl.execute_line('add "work google email"') is True
+        assert repl.execute_line('add "amazon access"') is True
+        assert repl.execute_line('add "minimal login"') is True
         assert len(desc_prompts.calls) == 3
 
         # Duplicate login fails BEFORE prompting for description
-        assert repl.execute_line('add-login "minimal login"') is True
+        assert repl.execute_line('add "minimal login"') is True
         assert "already exists" in err.getvalue()
         assert len(desc_prompts.calls) == 3
         err.truncate(0)
         err.seek(0)
 
-        # Legacy --desc flag on add-login is rejected
-        assert repl.execute_line('add-login "other" --desc "nope"') is True
+        # Legacy --desc flag on add is rejected
+        assert repl.execute_line('add "other" --desc "nope"') is True
         assert "unrecognized arguments" in err.getvalue()
+        err.truncate(0)
+        err.seek(0)
+
+        # Removed command names are rejected
+        assert repl.execute_line('add-login "other"') is True
+        assert "Unknown command 'add-login'" in err.getvalue()
+        err.truncate(0)
+        err.seek(0)
+        assert repl.execute_line('edit-login "minimal login" --desc "x"') is True
+        assert "Unknown command 'edit-login'" in err.getvalue()
         err.truncate(0)
         err.seek(0)
 
@@ -132,9 +146,14 @@ def test_repl_metadata_search_and_help_while_locked() -> None:
         assert "amazon access" not in out.getvalue()
 
         # Edit login metadata
+        assert repl.execute_line('edit "amazon access"') is True
+        assert "edit: provide at least one of --name <new> or --desc <text>." in err.getvalue()
+        err.truncate(0)
+        err.seek(0)
+
         assert (
             repl.execute_line(
-                'edit-login "amazon access" --name "aws console" --desc "Cloud infra"'
+                'edit "amazon access" --name "aws console" --desc "Cloud infra"'
             )
             is True
         )
@@ -156,8 +175,13 @@ def test_repl_metadata_search_and_help_while_locked() -> None:
         assert "logins.description" in out.getvalue()
         out.truncate(0)
         out.seek(0)
-        assert repl.execute_line("help add-login") is True
+        assert repl.execute_line("help add") is True
         assert "--desc" not in out.getvalue()
+        assert "logins.description" in out.getvalue()
+        out.truncate(0)
+        out.seek(0)
+        assert repl.execute_line("help edit") is True
+        assert "--desc" in out.getvalue()
         assert "logins.description" in out.getvalue()
 
         # Zero master password prompts occurred during locked metadata browsing!
@@ -202,7 +226,7 @@ def test_repl_secret_lifecycle_guardrails_rotation_and_backup(tmp_path: Path) ->
             confirm_prompter=confirm_prompts,
         )
 
-        repl.execute_line('add-login "work google email"')
+        repl.execute_line('add "work google email"')
 
         # SR-06: Reject secret passed as CLI argument!
         repl.execute_line('set "work google email" password leaked_cli_arg')
@@ -332,7 +356,7 @@ def test_repl_export_requires_unlock_and_confirmation(tmp_path: Path) -> None:
             confirm_prompter=confirm_prompts,
         )
 
-        repl.execute_line('add-login "corp sso"')
+        repl.execute_line('add "corp sso"')
         repl.execute_line('set "corp sso" password')
         repl.execute_line('set "corp sso" password')
         repl.execute_line('set "corp sso" pin')
@@ -379,7 +403,7 @@ def test_cli_main_initializes_vault_and_runs_interactive_repl(
     visible_inputs = deque(["Fastmail inbox", "visible-secret-pw"])
     repl_inputs = deque(
         [
-            'add-login "personal email"',
+            'add "personal email"',
             'set "personal email" password',
             'show "personal email"',
             "list",
@@ -680,7 +704,7 @@ def test_repl_import_merges_logins_preserves_history_and_unlocks(
             description_prompter=desc_prompts,
             local_tz=timezone.utc,
         )
-        repl_setup.execute_line('add-login "corp sso"')
+        repl_setup.execute_line('add "corp sso"')
         repl_setup.execute_line('set "corp sso" password')
 
         ref_now = datetime.now(timezone.utc) + timedelta(minutes=5)
@@ -745,4 +769,95 @@ def test_repl_import_merges_logins_preserves_history_and_unlocks(
         out.seek(0)
         repl.execute_line("help import")
         assert "src_path" in out.getvalue()
+        assert err.getvalue() == ""
+
+
+def test_show_get_and_set_accept_numeric_login_id_and_name() -> None:
+    pw_prompts = _QueuePrompter(["master-pw", "master-pw"])
+    secret_prompts = _QueuePrompter(["pw-by-id-v1", "pw-by-name-v2"])
+    multi_prompts = _QueuePrompter(["line-a\nline-b"])
+    desc_prompts = _QueuePrompter(["First login", "Second login"])
+    mem_cb = _MemClipboard()
+    clipboard = ClipboardManager(
+        clear_after_seconds=15.0,
+        copy_fn=mem_cb.copy,
+        paste_fn=mem_cb.paste,
+        enable_timer=False,
+    )
+    out = io.StringIO()
+    err = io.StringIO()
+    ref_now = datetime(2026, 12, 5, 10, 50, 0, tzinfo=timezone.utc)
+
+    with VaultSession(
+        ":memory:",
+        kdf_params=FAST_PARAMS,
+        password_prompter=pw_prompts,
+        clipboard=clipboard,
+        enable_background_idle_timer=False,
+    ) as session:
+        session.initialize_vault(cache_key=True)
+        repl = PassodoRepl(
+            session,
+            stdout=out,
+            stderr=err,
+            secret_prompter=secret_prompts,
+            multiline_prompter=multi_prompts,
+            description_prompter=desc_prompts,
+            now_fn=lambda: ref_now,
+            local_tz=timezone.utc,
+        )
+
+        repl.execute_line('add "alpha login"')
+        repl.execute_line('add "beta login"')
+
+        # set via numeric ID (single-line and multiline) and via login name
+        assert repl.execute_line("set 2 password") is True
+        assert "Saved revision" in out.getvalue()
+        assert "'beta login'" in out.getvalue()
+
+        assert repl.execute_line("set 2 notes -m") is True
+        assert repl.execute_line('set "beta login" password') is True
+
+        # Missing numeric ID while locked fails BEFORE prompting for master password
+        repl.execute_line("lock")
+        pw_prompts.calls.clear()
+        err.truncate(0)
+        err.seek(0)
+        assert repl.execute_line("show 999") is True
+        assert "Login '999' was not found." in err.getvalue()
+        assert pw_prompts.calls == []
+        err.truncate(0)
+        err.seek(0)
+
+        # show via numeric ID unlocks and shows latest secrets
+        pw_prompts.push("master-pw")
+        out.truncate(0)
+        out.seek(0)
+        assert repl.execute_line("show 2") is True
+        shown = out.getvalue()
+        assert "Login:       beta login (id=2)" in shown
+        assert "  - password: pw-by-name-v2" in shown
+        assert "  - notes: <multiline>" in shown
+
+        # get via numeric ID (value, multiline, --clip, --history)
+        out.truncate(0)
+        out.seek(0)
+        assert repl.execute_line("get 2 password") is True
+        assert "pw-by-name-v2" in out.getvalue()
+
+        out.truncate(0)
+        out.seek(0)
+        assert repl.execute_line("get 2 notes") is True
+        assert "line-a\nline-b" in out.getvalue()
+
+        assert repl.execute_line("get 2 password --clip") is True
+        assert mem_cb.value == "pw-by-name-v2"
+
+        out.truncate(0)
+        out.seek(0)
+        assert repl.execute_line("get 2 password --history") is True
+        hist = out.getvalue()
+        assert "pw-by-id-v1" in hist
+        assert "pw-by-name-v2" in hist
+
         assert err.getvalue() == ""

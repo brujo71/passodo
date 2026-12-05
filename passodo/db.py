@@ -35,6 +35,8 @@ __all__ = [
     "delete_login",
     "export_vault_json",
     "get_active_secrets",
+    "get_login_by_id",
+    "get_login_by_id_or_name",
     "get_login_by_name",
     "get_secret_history",
     "get_single_active_secret",
@@ -44,6 +46,7 @@ __all__ = [
     "initialize_schema",
     "list_logins",
     "open_vault_db",
+    "require_login_by_id_or_name",
     "require_login_by_name",
     "search_logins",
     "secret_rotation_context",
@@ -61,7 +64,7 @@ class LoginAlreadyExistsError(DatabaseError):
 
 
 class LoginNotFoundError(DatabaseError):
-    """Raised when a login entry cannot be found by name."""
+    """Raised when a login entry cannot be found."""
 
 
 class InvalidSearchQueryError(DatabaseError):
@@ -428,6 +431,21 @@ def create_login(
     )
 
 
+_MAX_SQLITE_INT64: int = (1 << 63) - 1
+
+
+def get_login_by_id(conn: sqlite3.Connection, login_id: int) -> LoginRecord | None:
+    """Return the login matching numeric ``login_id``, or ``None`` if absent."""
+    if login_id <= 0 or login_id > _MAX_SQLITE_INT64:
+        return None
+    row = conn.execute(
+        "SELECT id, name, description, created_at, updated_at "
+        "FROM logins WHERE id = ?;",
+        (login_id,),
+    ).fetchone()
+    return _row_to_login(row) if row is not None else None
+
+
 def get_login_by_name(conn: sqlite3.Connection, name: str) -> LoginRecord | None:
     """Return the login matching ``name``, or ``None`` if absent."""
     row = conn.execute(
@@ -438,11 +456,34 @@ def get_login_by_name(conn: sqlite3.Connection, name: str) -> LoginRecord | None
     return _row_to_login(row) if row is not None else None
 
 
+def get_login_by_id_or_name(
+    conn: sqlite3.Connection,
+    identifier: str,
+) -> LoginRecord | None:
+    """Return the login matching positive numeric ``id`` or exact ``name``, or ``None``."""
+    if identifier.isascii() and identifier.isdigit() and not identifier.startswith("0"):
+        login = get_login_by_id(conn, int(identifier))
+        if login is not None:
+            return login
+    return get_login_by_name(conn, identifier)
+
+
 def require_login_by_name(conn: sqlite3.Connection, name: str) -> LoginRecord:
     """Return the login matching ``name`` or raise ``LoginNotFoundError``."""
     login = get_login_by_name(conn, name)
     if login is None:
         raise LoginNotFoundError(f"Login {name!r} was not found.")
+    return login
+
+
+def require_login_by_id_or_name(
+    conn: sqlite3.Connection,
+    identifier: str,
+) -> LoginRecord:
+    """Return the login matching numeric ``id`` or ``name``, or raise ``LoginNotFoundError``."""
+    login = get_login_by_id_or_name(conn, identifier)
+    if login is None:
+        raise LoginNotFoundError(f"Login {identifier!r} was not found.")
     return login
 
 
